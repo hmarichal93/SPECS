@@ -140,6 +140,8 @@ To run the same example using the original OpenAI CLIP model instead of SPECS:
 uv run --python "$(which python)" scripts/run_readme_example.py --backend clip --clip-model "ViT-B/32" --device cpu --image-path images/cat.png
 ```
 
+Note: OpenAI CLIP has a 77-token text limit. This script truncates long captions by default for `--backend clip` (disable with `--clip-truncate False`).
+
 To run the same example using LongCLIP with the OpenAI ViT-B/32 weights (`openai_b32_longclip.pt`):
 
 ```shell

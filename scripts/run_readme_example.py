@@ -90,6 +90,10 @@ def main(
         "ViT-B/32",
         help="OpenAI CLIP model name (used when --backend=clip). Example: ViT-B/32",
     ),
+    clip_truncate: bool = typer.Option(
+        True,
+        help="When --backend=clip, truncate captions that exceed CLIP's 77-token limit (prevents 'Input is too long' errors).",
+    ),
     device: str = typer.Option(
         "auto",
         help="auto|cpu|cuda",
@@ -163,7 +167,10 @@ def main(
         def _encode_text(text_tokens_: torch.Tensor) -> torch.Tensor:
             return model.encode_text(text_tokens_)
 
-        tokenize = clip.tokenize
+        def tokenize(texts_: list[str]) -> torch.Tensor:
+            # clip.tokenize will truncate the captions that exceed CLIP's 77-token limit
+            # if clip_truncate is True
+            return clip.tokenize(texts_, truncate=clip_truncate)
 
     image = preprocess(Image.open(resolved_image_path)).unsqueeze(0).to(resolved_device)
     text_tokens = tokenize(texts).to(resolved_device)
