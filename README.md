@@ -39,7 +39,13 @@ pip install git+https://github.com/openai/CLIP.git
 python -m spacy download en_core_web_sm
 ```
 
-Then, download the checkpoints of our model [SPEC](https://huggingface.co/Xiaohud/SPECS) and place it under `./checkpoints`
+### Checkpoint
+
+Download `spec.pt` to the repo root (so the evaluation example can find it):
+
+```shell
+curl -L -o spec.pt "https://huggingface.co/XiaoFu666/SPECS/resolve/main/spec.pt?download=true"
+```
 
 ### Dataset
 #### Training Dataset
@@ -107,6 +113,20 @@ When download the ShareGPT4V dataset then use /SPECS/data/create_sharegpt4v.py t
 ### Evaluation
 
 You can compute SPECS scores for an image–caption pair using the following code:
+
+Or run the ready-to-use script that reproduces the example:
+
+```shell
+python scripts/run_readme_example.py --device cpu --image-path images/cat.png
+python scripts/run_readme_example.py --device cpu --image-path /path/to/your_image.jpg
+```
+
+Captions can also be provided from a file (one caption per line) or via stdin:
+
+```shell
+python scripts/run_readme_example.py --device cpu --image-path images/cat.png --texts-file captions.txt
+printf "%s\n" "a cat" "a cat on a sofa" | python scripts/run_readme_example.py --device cpu --image-path images/cat.png --texts-stdin
+```
 
 
 ```python

@@ -1,0 +1,142 @@
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import torch
+import torch.nn.functional as F
+import typer
+from PIL import Image
+
+app = typer.Typer(add_completion=False)
+
+
+DEFAULT_TEXTS: list[str] = [
+    "A British Shorthair cat with plush, bluish-gray fur is lounging on a deep green velvet sofa. "
+    "The cat is partially tucked under a multi-colored woven jumper.",
+    "A British Shorthair cat with plush, bluish-gray fur is lounging on a deep green velvet sofa. "
+    "The cat is partially tucked under a multi-colored woven blanket.",
+    "A British Shorthair cat with plush, bluish-gray fur is lounging on a deep green velvet sofa. "
+    "The cat is partially tucked under a multi-colored woven blanket with fringed edges.",
+]
+
+def _load_texts_from_stream(stream: object) -> list[str]:
+    raw = getattr(stream, "read")()
+    raw = raw.strip()
+    if not raw:
+        return []
+
+    # If the input looks like JSON, allow a JSON list of strings:
+    #   ["caption 1", "caption 2", ...]
+    if raw.startswith("["):
+        parsed = json.loads(raw)
+        if not isinstance(parsed, list) or not all(isinstance(x, str) for x in parsed):
+            raise typer.BadParameter("stdin/file JSON must be a JSON list of strings")
+        return [x.strip() for x in parsed if x.strip()]
+
+    # Otherwise treat as "one caption per line".
+    return [line.strip() for line in raw.splitlines() if line.strip()]
+
+
+def _resolve_file(path: Path, *, repo_root: Path) -> Path:
+    if path.is_file():
+        return path
+
+    candidate = (repo_root / path).resolve()
+    if candidate.is_file():
+        return candidate
+
+    # README sometimes prefixes paths with "SPECS/" even when you are already in the SPECS repo.
+    if path.parts and path.parts[0] == "SPECS":
+        candidate = (repo_root / Path(*path.parts[1:])).resolve()
+        if candidate.is_file():
+            return candidate
+
+    raise typer.BadParameter(f"File not found: {path} (also tried relative to {repo_root})")
+
+
+@app.command()
+def main(
+    model_path: Path = typer.Option(
+        Path("spec.pt"),
+        help="Path to the SPECS checkpoint (e.g. spec.pt).",
+    ),
+    image_path: Path = typer.Option(
+        Path("SPECS/images/cat.png"),
+        help="Path to an image (README uses SPECS/images/cat.png).",
+    ),
+    texts_file: Path | None = typer.Option(
+        None,
+        help="Load captions from a file. Use '-' to read from stdin. Format: one caption per line, or a JSON list of strings.",
+    ),
+    texts_stdin: bool = typer.Option(
+        False,
+        help="Read captions from stdin. Format: one caption per line, or a JSON list of strings.",
+    ),
+    device: str = typer.Option(
+        "auto",
+        help="auto|cpu|cuda",
+    ),
+) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(repo_root))
+
+    # Import after sys.path tweak so `from model import longclip` works when executed anywhere.
+    from model import longclip  # noqa: PLC0415
+
+    resolved_model_path = _resolve_file(model_path, repo_root=repo_root)
+    resolved_image_path = _resolve_file(image_path, repo_root=repo_root)
+
+    if texts_file is not None and texts_stdin:
+        raise typer.BadParameter("Use only one of: --texts-file or --texts-stdin")
+
+    if texts_stdin:
+        texts = _load_texts_from_stream(sys.stdin)
+    elif texts_file is not None:
+        if str(texts_file) == "-":
+            texts = _load_texts_from_stream(sys.stdin)
+        else:
+            resolved_texts_path = _resolve_file(texts_file, repo_root=repo_root)
+            texts = _load_texts_from_stream(resolved_texts_path.open("r", encoding="utf-8"))
+    else:
+        texts = DEFAULT_TEXTS
+
+    if not texts:
+        raise typer.BadParameter("No captions found. Provide at least 1 caption via stdin/file, or omit to use defaults.")
+
+    if device == "auto":
+        resolved_device = "cuda" if torch.cuda.is_available() else "cpu"
+    elif device in {"cpu", "cuda"}:
+        resolved_device = device
+    else:
+        raise typer.BadParameter("device must be one of: auto, cpu, cuda")
+
+    print(f"Using device: {resolved_device}")
+
+    model, preprocess = longclip.load(str(resolved_model_path), device=resolved_device)
+    model.eval()
+
+    image = preprocess(Image.open(resolved_image_path)).unsqueeze(0).to(resolved_device)
+    text_tokens = longclip.tokenize(texts).to(resolved_device)
+
+    with torch.no_grad():
+        image_features = model.encode_image(image)
+        text_features = model.encode_text(text_tokens)
+
+        similarity = F.cosine_similarity(
+            image_features.unsqueeze(1),
+            text_features.unsqueeze(0),
+            dim=-1,
+        )
+        specs_scores = torch.clamp((similarity + 1.0) / 2.0, min=0.0)
+
+    print("SPECS")
+    for i, score in enumerate(specs_scores.squeeze()):
+        print(f" Text {i + 1}: {score:.4f}")
+
+
+if __name__ == "__main__":
+    app()
+
+
