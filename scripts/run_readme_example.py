@@ -19,6 +19,10 @@ DEFAULT_TEXTS: list[str] = [
     "The cat is partially tucked under a multi-colored woven blanket.",
     "A British Shorthair cat with plush, bluish-gray fur is lounging on a deep green velvet sofa. "
     "The cat is partially tucked under a multi-colored woven blanket with fringed edges.",
+    "A British Shorthair cat with dense, bluish-gray fur and striking amber eyes is lying on a rich, dark green velvet sofa with deep vertical channel tufting. "
+    "The cat is nestled cozily beneath a thick, handwoven blanket that features a wavy zigzag pattern in soft pastel tones of pink, beige, and golden yellow. "
+    "The fringed edges of the blanket spill gently over the edge of the cushion, partially concealing the cat’s plump body while its head and one paw peek out. "
+    "The texture of the velvet contrasts with the softness of the cat’s fur and the intricate weave of the blanket, creating a harmonious blend of comfort, color, and form in the tranquil setting."
 ]
 
 def _load_texts_from_stream(stream: object) -> list[str]:

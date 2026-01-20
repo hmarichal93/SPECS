@@ -34,9 +34,16 @@ cd SPECS
 ### Environment
 
 ```shell
+# (Optional) start from a completely fresh env
+# Create and activate the env
 conda env create -f environment.yml
-pip install git+https://github.com/openai/CLIP.git
-python -m spacy download en_core_web_sm
+conda activate specs
+
+# Install OpenAI CLIP (original)
+uv pip install --python "$(which python)" "git+https://github.com/openai/CLIP.git"
+
+# Download the spaCy English model
+uv run --python "$(which python)" python -m spacy download en_core_web_sm
 ```
 
 ### Checkpoint
@@ -45,6 +52,12 @@ Download `spec.pt` to the repo root (so the evaluation example can find it):
 
 ```shell
 curl -L -o spec.pt "https://huggingface.co/XiaoFu666/SPECS/resolve/main/spec.pt?download=true"
+```
+
+Download `openai_b32_longclip.pt` (used by `--backend longclip_openai`) to the repo root:
+
+```shell
+curl -L -o openai_b32_longclip.pt "https://huggingface.co/XiaoFu666/SPECS/resolve/main/openai_b32_longclip.pt?download=true"
 ```
 
 ### Dataset
@@ -117,27 +130,27 @@ You can compute SPECS scores for an image–caption pair using the following cod
 Or run the ready-to-use script that reproduces the example:
 
 ```shell
-python scripts/run_readme_example.py --device cpu --image-path images/cat.png
-python scripts/run_readme_example.py --device cpu --image-path /path/to/your_image.jpg
+uv run --python "$(which python)" scripts/run_readme_example.py --backend specs --device cpu --image-path images/cat.png
+uv run --python "$(which python)" scripts/run_readme_example.py --backend specs --device cpu --image-path /path/to/your_image.jpg
 ```
 
 To run the same example using the original OpenAI CLIP model instead of SPECS:
 
 ```shell
-python scripts/run_readme_example.py --backend clip --clip-model "ViT-B/32" --device cpu --image-path images/cat.png
+uv run --python "$(which python)" scripts/run_readme_example.py --backend clip --clip-model "ViT-B/32" --device cpu --image-path images/cat.png
 ```
 
 To run the same example using LongCLIP with the OpenAI ViT-B/32 weights (`openai_b32_longclip.pt`):
 
 ```shell
-python scripts/run_readme_example.py --backend longclip_openai --device cpu --image-path images/cat.png
+uv run --python "$(which python)" scripts/run_readme_example.py --backend longclip_openai --device cpu --image-path images/cat.png
 ```
 
 Captions can also be provided from a file (one caption per line) or via stdin:
 
 ```shell
-python scripts/run_readme_example.py --device cpu --image-path images/cat.png --texts-file captions.txt
-printf "%s\n" "a cat" "a cat on a sofa" | python scripts/run_readme_example.py --device cpu --image-path images/cat.png --texts-stdin
+uv run --python "$(which python)" scripts/run_readme_example.py --backend specs --device cpu --image-path images/cat.png --texts-file captions.txt
+printf "%s\n" "a cat" "a cat on a sofa" | uv run --python "$(which python)" scripts/run_readme_example.py --backend specs --device cpu --image-path images/cat.png --texts-stdin
 ```
 
 
