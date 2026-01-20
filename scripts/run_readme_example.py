@@ -60,7 +60,11 @@ def _resolve_file(path: Path, *, repo_root: Path) -> Path:
 def main(
     model_path: Path = typer.Option(
         Path("spec.pt"),
-        help="Path to the SPECS checkpoint (e.g. spec.pt).",
+        help="Path to the SPECS checkpoint (used when --backend=specs).",
+    ),
+    longclip_openai_ckpt: Path = typer.Option(
+        Path("openai_b32_longclip.pt"),
+        help="Path to the LongCLIP OpenAI ViT-B/32 checkpoint (used when --backend=longclip_openai).",
     ),
     image_path: Path = typer.Option(
         Path("SPECS/images/cat.png"),
@@ -74,6 +78,14 @@ def main(
         False,
         help="Read captions from stdin. Format: one caption per line, or a JSON list of strings.",
     ),
+    backend: str = typer.Option(
+        "specs",
+        help="Which model to use: specs|longclip_openai|clip",
+    ),
+    clip_model: str = typer.Option(
+        "ViT-B/32",
+        help="OpenAI CLIP model name (used when --backend=clip). Example: ViT-B/32",
+    ),
     device: str = typer.Option(
         "auto",
         help="auto|cpu|cuda",
@@ -85,8 +97,17 @@ def main(
     # Import after sys.path tweak so `from model import longclip` works when executed anywhere.
     from model import longclip  # noqa: PLC0415
 
-    resolved_model_path = _resolve_file(model_path, repo_root=repo_root)
     resolved_image_path = _resolve_file(image_path, repo_root=repo_root)
+
+    if backend not in {"specs", "longclip_openai", "clip"}:
+        raise typer.BadParameter("backend must be one of: specs, longclip_openai, clip")
+
+    resolved_model_path: Path | None = None
+    resolved_longclip_openai_ckpt: Path | None = None
+    if backend == "specs":
+        resolved_model_path = _resolve_file(model_path, repo_root=repo_root)
+    elif backend == "longclip_openai":
+        resolved_longclip_openai_ckpt = _resolve_file(longclip_openai_ckpt, repo_root=repo_root)
 
     if texts_file is not None and texts_stdin:
         raise typer.BadParameter("Use only one of: --texts-file or --texts-stdin")
@@ -114,15 +135,38 @@ def main(
 
     print(f"Using device: {resolved_device}")
 
-    model, preprocess = longclip.load(str(resolved_model_path), device=resolved_device)
-    model.eval()
+    if backend in {"specs", "longclip_openai"}:
+        ckpt_path = resolved_model_path if backend == "specs" else resolved_longclip_openai_ckpt
+        model, preprocess = longclip.load(str(ckpt_path), device=resolved_device)  # pyright: ignore[reportArgumentType]
+        model.eval()
+
+        def _encode_image(image_tensor: torch.Tensor) -> torch.Tensor:
+            return model.encode_image(image_tensor)
+
+        def _encode_text(text_tokens_: torch.Tensor) -> torch.Tensor:
+            return model.encode_text(text_tokens_)
+
+        tokenize = longclip.tokenize
+    else:
+        import clip  # noqa: PLC0415
+
+        model, preprocess = clip.load(clip_model, device=resolved_device)
+        model.eval()
+
+        def _encode_image(image_tensor: torch.Tensor) -> torch.Tensor:
+            return model.encode_image(image_tensor)
+
+        def _encode_text(text_tokens_: torch.Tensor) -> torch.Tensor:
+            return model.encode_text(text_tokens_)
+
+        tokenize = clip.tokenize
 
     image = preprocess(Image.open(resolved_image_path)).unsqueeze(0).to(resolved_device)
-    text_tokens = longclip.tokenize(texts).to(resolved_device)
+    text_tokens = tokenize(texts).to(resolved_device)
 
     with torch.no_grad():
-        image_features = model.encode_image(image)
-        text_features = model.encode_text(text_tokens)
+        image_features = _encode_image(image)
+        text_features = _encode_text(text_tokens)
 
         similarity = F.cosine_similarity(
             image_features.unsqueeze(1),
@@ -131,7 +175,14 @@ def main(
         )
         specs_scores = torch.clamp((similarity + 1.0) / 2.0, min=0.0)
 
-    print("SPECS")
+    if backend == "clip":
+        label = f"clip:{clip_model}"
+    elif backend == "specs":
+        label = f"specs:{resolved_model_path.name if resolved_model_path else 'spec.pt'}"
+    else:
+        label = f"longclip_openai:{resolved_longclip_openai_ckpt.name if resolved_longclip_openai_ckpt else 'openai_b32_longclip.pt'}"
+
+    print(label)
     for i, score in enumerate(specs_scores.squeeze()):
         print(f" Text {i + 1}: {score:.4f}")
 

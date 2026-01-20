@@ -121,6 +121,18 @@ python scripts/run_readme_example.py --device cpu --image-path images/cat.png
 python scripts/run_readme_example.py --device cpu --image-path /path/to/your_image.jpg
 ```
 
+To run the same example using the original OpenAI CLIP model instead of SPECS:
+
+```shell
+python scripts/run_readme_example.py --backend clip --clip-model "ViT-B/32" --device cpu --image-path images/cat.png
+```
+
+To run the same example using LongCLIP with the OpenAI ViT-B/32 weights (`openai_b32_longclip.pt`):
+
+```shell
+python scripts/run_readme_example.py --backend longclip_openai --device cpu --image-path images/cat.png
+```
+
 Captions can also be provided from a file (one caption per line) or via stdin:
 
 ```shell
