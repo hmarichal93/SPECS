@@ -4,6 +4,7 @@ import json
 import sys
 from pathlib import Path
 
+import pandas as pd 
 import torch
 import torch.nn.functional as F
 import typer
@@ -24,6 +25,10 @@ DEFAULT_TEXTS: list[str] = [
     "The fringed edges of the blanket spill gently over the edge of the cushion, partially concealing the cat’s plump body while its head and one paw peek out. "
     "The texture of the velvet contrasts with the softness of the cat’s fur and the intricate weave of the blanket, creating a harmonious blend of comfort, color, and form in the tranquil setting."
 ]
+
+def _load_texts_from_file(file_path: Path) -> list[str]:
+    with open(file_path, "r") as f:
+        return "".join(f.readlines())
 
 def _load_texts_from_stream(stream: object) -> list[str]:
     raw = getattr(stream, "read")()
@@ -94,6 +99,14 @@ def main(
         True,
         help="When --backend=clip, truncate captions that exceed CLIP's 77-token limit (prevents 'Input is too long' errors).",
     ),
+    output: str = typer.Option(
+        "text",
+        help="Output format: text|json",
+    ),
+    print_mean: bool = typer.Option(
+        False,
+        help="When --output=text, also print the mean score as `Mean: <value>` (easy to parse).",
+    ),
     device: str = typer.Option(
         "auto",
         help="auto|cpu|cuda",
@@ -122,18 +135,18 @@ def main(
 
     if texts_stdin:
         texts = _load_texts_from_stream(sys.stdin)
+
     elif texts_file is not None:
-        if str(texts_file) == "-":
-            texts = _load_texts_from_stream(sys.stdin)
-        else:
-            resolved_texts_path = _resolve_file(texts_file, repo_root=repo_root)
-            texts = _load_texts_from_stream(resolved_texts_path.open("r", encoding="utf-8"))
+        texts = pd.read_csv(texts_file, header=None)
+        texts = str(texts.iloc[0].tolist())
+
     else:
         texts = DEFAULT_TEXTS
-
+    
+    
     if not texts:
         raise typer.BadParameter("No captions found. Provide at least 1 caption via stdin/file, or omit to use defaults.")
-
+    
     if device == "auto":
         resolved_device = "cuda" if torch.cuda.is_available() else "cpu"
     elif device in {"cpu", "cuda"}:
@@ -141,7 +154,11 @@ def main(
     else:
         raise typer.BadParameter("device must be one of: auto, cpu, cuda")
 
-    print(f"Using device: {resolved_device}")
+    if output not in {"text", "json"}:
+        raise typer.BadParameter("output must be one of: text, json")
+
+    if output == "text":
+        print(f"Using device: {resolved_device}")
 
     if backend in {"specs", "longclip_openai"}:
         ckpt_path = resolved_model_path if backend == "specs" else resolved_longclip_openai_ckpt
@@ -193,10 +210,30 @@ def main(
     else:
         label = f"longclip_openai:{resolved_longclip_openai_ckpt.name if resolved_longclip_openai_ckpt else 'openai_b32_longclip.pt'}"
 
-    print(label)
-    for i, score in enumerate(specs_scores.squeeze()):
-        print(f" Text {i + 1}: {score:.4f}")
+    mean_score = float(specs_scores.mean().item())
+    scores = specs_scores.item()
 
+    if output == "json":
+        print(
+            json.dumps(
+                {
+                    "backend": backend,
+                    "label": label,
+                    "device": resolved_device,
+                    "scores": scores,
+                    "mean": mean_score,
+                },
+                ensure_ascii=False,
+            )
+        )
+        return
+
+    #for i, score in enumerate(scores):
+    #    print(f" Text {i + 1}: {score:.4f}")
+    #if print_mean:
+    #    print(f"Mean: {mean_score:.6f}")
+    
+    return
 
 if __name__ == "__main__":
     app()
